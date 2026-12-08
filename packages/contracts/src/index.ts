@@ -1235,7 +1235,7 @@ export const HARK_PAGE_SOUND_CATALOG: readonly HarkPageSoundMeta[] = [
   {
     id: "classic",
     label: "Classic",
-    description: "Original Hark pager tone",
+    description: "Original Sidetone pager tone",
     file: HARK_PAGE_SOUND,
   },
   {

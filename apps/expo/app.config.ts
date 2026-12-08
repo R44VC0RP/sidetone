@@ -23,7 +23,7 @@ const bundleIdentifier = process.env.HARK_IOS_BUNDLE_ID?.trim() || "ceo.ryan.har
 export default ({ config: _config }: ConfigContext): ExpoConfig => ({
   name: "Sidetone",
   slug: "hark",
-  version: "1.4.2",
+  version: "1.4.3",
   icon: "./assets/icon.png",
   scheme: ["sidetone", "hark"],
   orientation: "portrait",
