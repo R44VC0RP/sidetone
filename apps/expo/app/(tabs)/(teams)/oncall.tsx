@@ -34,7 +34,12 @@ import {
 } from "../../../src/lib/inbox-preview";
 import { isPad } from "../../../src/lib/layout";
 import { pagingSetupRemaining, pagingTeams, useDeviceReadiness } from "../../../src/lib/setup";
-import { escalationPolicySummary, isUnsupportedRoute, onPageClaimed } from "../../../src/lib/teams";
+import {
+  escalationPolicySummary,
+  isUnsupportedRoute,
+  onPageClaimed,
+  secondary,
+} from "../../../src/lib/teams";
 import { spoken } from "../../../src/ui/a11y";
 import { Avatar } from "../../../src/ui/avatar";
 import { EmptyState, ErrorState, isNetworkError, LoadingState } from "../../../src/ui/empty-state";
@@ -133,8 +138,8 @@ export default function OncallScreen() {
       const [mine, team, groupResult, pageResult] = await Promise.all([
         api.getMyOncall(),
         teamId ? api.getTeam(teamId).catch(() => null) : null,
-        teamId ? api.listOncallGroups(teamId).catch(() => null) : null,
-        teamId ? api.listTeamPages(teamId, { status: "open" }).catch(() => null) : null,
+        teamId ? secondary(api.listOncallGroups(teamId)) : null,
+        teamId ? secondary(api.listTeamPages(teamId, { status: "open" })) : null,
       ]);
       setMe(mine);
       setSettings(mine.settings ?? null);
@@ -143,8 +148,8 @@ export default function OncallScreen() {
         .then(setCritical)
         .catch(() => {});
       if (team) setTeamName(team.team.name);
-      setGroups(groupResult?.groups ?? null);
-      setTeamPages(pageResult?.pages ?? null);
+      if (groupResult !== undefined) setGroups(groupResult?.groups ?? null);
+      if (pageResult !== undefined) setTeamPages(pageResult?.pages ?? null);
       setFailure(null);
     } catch (cause) {
       if (isUnsupportedRoute(cause)) setUnsupported(true);

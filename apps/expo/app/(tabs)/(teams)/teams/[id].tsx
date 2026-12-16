@@ -1,15 +1,17 @@
 import { Button as MenuButton } from "@expo/ui/swift-ui";
-import type {
-  OncallGroupDto,
-  OncallPageDto,
-  TeamDto,
-  TeamInviteDto,
-  TeamMemberDto,
-  TeamRole,
+import {
+  type OncallGroupDto,
+  type OncallPageDto,
+  sanitizeDisplayText,
+  type TeamDto,
+  type TeamInviteDto,
+  type TeamMemberDto,
+  type TeamRole,
+  USER_NAME_MAX_CHARS,
 } from "@hark/contracts";
 import * as Device from "expo-device";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Share, StyleSheet, View } from "react-native";
 import { FactLine } from "../../../../src/components/teams/fact-line";
 import { InviteRow } from "../../../../src/components/teams/invite-row";
@@ -29,7 +31,13 @@ import {
   previewViewer,
 } from "../../../../src/lib/inbox-preview";
 import { backOr } from "../../../../src/lib/navigation";
-import { canManageTeam, memberCountLabel, roleLabel, unbroken } from "../../../../src/lib/teams";
+import {
+  canManageTeam,
+  memberCountLabel,
+  roleLabel,
+  secondary,
+  unbroken,
+} from "../../../../src/lib/teams";
 import { spoken } from "../../../../src/ui/a11y";
 import { Avatar } from "../../../../src/ui/avatar";
 import {
@@ -55,8 +63,66 @@ const simulatorPreview = __DEV__ && !Device.isDevice;
 const TICK_MS = 60_000;
 const AVATAR = 60;
 const CAPSULE = 22;
+/** Phone and server clocks may disagree a little. */
+const CLOCK_SKEW_MS = 30_000;
 
 type LoadFailure = "network" | "other" | "missing";
+
+/** An invite request that may have reached the server, but whose answer never arrived. */
+interface LostInvite {
+  role: "member" | "admin";
+  /** The name the server puts on this person's invites. */
+  inviter: string;
+  /** The invites the screen knew before the request. */
+  knownIds: Set<string>;
+  startedAt: number;
+  failedAt: number;
+}
+
+/**
+ * Revokes what lost invite requests created: the one-time link was only in
+ * the answer, so nobody can use the invite, yet it looks like any other and
+ * counts against the team's pending cap. `invitedBy` is a name, not an ID, so
+ * the name and the request's time window together stand in for "created by
+ * you". Returns the IDs revoked.
+ */
+async function revokeLostInvites(
+  teamId: string,
+  lost: LostInvite[],
+  invites: TeamInviteDto[],
+): Promise<Set<string>> {
+  const revoked = new Set<string>();
+  const orphans = invites.filter((item) => {
+    const createdAt = Date.parse(item.createdAt);
+    return lost.some(
+      (attempt) =>
+        !attempt.knownIds.has(item.id) &&
+        !item.email &&
+        item.role === attempt.role &&
+        item.invitedBy === attempt.inviter &&
+        !item.acceptedAt &&
+        !item.revokedAt &&
+        createdAt >= attempt.startedAt - CLOCK_SKEW_MS &&
+        createdAt <= attempt.failedAt + CLOCK_SKEW_MS,
+    );
+  });
+  await Promise.all(
+    orphans.map((item) =>
+      api.revokeTeamInvite(teamId, item.id).then(
+        () => revoked.add(item.id),
+        () => {},
+      ),
+    ),
+  );
+  return revoked;
+}
+
+/** Puts a row removed optimistically back at its old index, unless a reload already did. */
+function putBack<T>(list: T[], index: number, item: T, same: (entry: T) => boolean): T[] {
+  if (list.some(same)) return list;
+  const at = Math.max(index, 0);
+  return [...list.slice(0, at), item, ...list.slice(at)];
+}
 
 /**
  * "Alex Kim until Thu at 5:00 AM" or "Nobody on call". At accessibility sizes
@@ -106,6 +172,9 @@ export default function TeamScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  /** Lost invite requests to clean up after the next load (they failed while offline). */
+  const lostInvites = useRef<LostInvite[]>([]);
+  const departing = useRef(false);
 
   const load = useCallback(async () => {
     if (simulatorPreview) {
@@ -135,19 +204,27 @@ export default function TeamScreen() {
       const result = await api.getTeam(id);
       const [inviteResult, groupResult, pageResult] = await Promise.all([
         canManageTeam(result.team.role)
-          ? api.listTeamInvites(id).catch(() => null)
+          ? secondary(api.listTeamInvites(id))
           : Promise.resolve(null),
         // Older servers lack on-call; the section simply stays hidden.
-        api.listOncallGroups(id).catch(() => null),
+        secondary(api.listOncallGroups(id)),
         // Which groups have a page nobody has acknowledged yet (V-14).
-        api.listTeamPages(id, { status: "open" }).catch(() => null),
+        secondary(api.listTeamPages(id, { status: "open" })),
       ]);
       setTeam(result.team);
       setMembers(result.members);
-      setInvites(inviteResult?.invites ?? []);
-      setGroups(groupResult?.groups ?? null);
-      setOpenPages(pageResult?.pages ?? []);
+      if (inviteResult !== undefined) setInvites(inviteResult?.invites ?? []);
+      if (groupResult !== undefined) setGroups(groupResult?.groups ?? null);
+      if (pageResult !== undefined) setOpenPages(pageResult?.pages ?? []);
       setFailure(null);
+      const lost = lostInvites.current;
+      if (lost.length > 0 && inviteResult) {
+        lostInvites.current = [];
+        void revokeLostInvites(id, lost, inviteResult.invites).then((revoked) => {
+          if (revoked.size === 0) return;
+          setInvites((current) => current.filter((item) => !revoked.has(item.id)));
+        });
+      }
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 404) {
         setTeam(null);
@@ -191,9 +268,31 @@ export default function TeamScreen() {
     (invite) => !invite.acceptedAt && !invite.revokedAt && Date.parse(invite.expiresAt) > now,
   );
 
+  /**
+   * The invite request got no answer, so it may have created an invite only
+   * that answer could share: revoke it now, or after the next load while
+   * still offline.
+   */
+  const recoverLostInvite = async (lost: LostInvite) => {
+    try {
+      const { invites: fetched } = await api.listTeamInvites(id);
+      const revoked = await revokeLostInvites(id, [lost], fetched);
+      setInvites(fetched.filter((item) => !revoked.has(item.id)));
+    } catch {
+      lostInvites.current.push(lost);
+    }
+  };
+
   const invite = (role: "member" | "admin") => {
     if (!team || inviting) return;
     setInviting(true);
+    const knownIds = new Set(invites.map((item) => item.id));
+    const startedAt = Date.now();
+    // As the server derives `invitedBy` from the account's name.
+    const inviter =
+      sanitizeDisplayText(session?.user.name ?? "")
+        .slice(0, USER_NAME_MAX_CHARS)
+        .trim() || "A teammate";
     void (async () => {
       try {
         const result = simulatorPreview
@@ -207,9 +306,22 @@ export default function TeamScreen() {
                 createdAt: new Date().toISOString(),
               },
             }
-          : await api.createTeamInvite(team.id, { role });
+          : await api.createTeamInvite(team.id, { role }).catch(async (cause: unknown) => {
+              if (!(cause instanceof ApiError)) {
+                await recoverLostInvite({
+                  role,
+                  inviter,
+                  knownIds,
+                  startedAt,
+                  failedAt: Date.now(),
+                });
+              }
+              throw cause;
+            });
         haptic.success();
         animateListChange();
+        // Its link was shared: the cleanup of earlier lost requests must keep it.
+        for (const lost of lostInvites.current) lost.knownIds.add(result.invite.id);
         setInvites((current) => [result.invite, ...current]);
         setInviting(false);
         await Share.share({
@@ -231,10 +343,13 @@ export default function TeamScreen() {
         text: "Revoke",
         style: "destructive",
         onPress: () => {
+          const index = invites.findIndex((entry) => entry.id === item.id);
           animateListChange();
           setInvites((current) => current.filter((entry) => entry.id !== item.id));
           if (simulatorPreview) return;
           void api.revokeTeamInvite(team.id, item.id).catch((cause: unknown) => {
+            animateListChange();
+            setInvites((current) => putBack(current, index, item, (entry) => entry.id === item.id));
             alertFailure("Couldn’t Revoke Invite", cause);
             void load();
           });
@@ -250,6 +365,11 @@ export default function TeamScreen() {
     );
     if (simulatorPreview) return;
     void api.updateTeamMember(team.id, member.userId, role).catch((cause: unknown) => {
+      setMembers((current) =>
+        current.map((entry) =>
+          entry.userId === member.userId ? { ...entry, role: member.role } : entry,
+        ),
+      );
       alertFailure("Couldn’t Change Role", cause);
       void load();
     });
@@ -266,16 +386,25 @@ export default function TeamScreen() {
           text: "Remove",
           style: "destructive",
           onPress: () => {
+            const index = members.findIndex((entry) => entry.userId === member.userId);
             animateListChange();
             setMembers((current) => current.filter((entry) => entry.userId !== member.userId));
             if (simulatorPreview) return;
             void api
               .removeTeamMember(team.id, member.userId)
+              .catch((cause: unknown) => {
+                // 404: already gone, e.g. the answer to an earlier try was lost.
+                if (!(cause instanceof ApiError && cause.status === 404)) throw cause;
+              })
               .then(() => {
                 void load();
                 void refreshDirectory().catch(() => {});
               })
               .catch((cause: unknown) => {
+                animateListChange();
+                setMembers((current) =>
+                  putBack(current, index, member, (entry) => entry.userId === member.userId),
+                );
                 alertFailure("Couldn’t Remove Member", cause);
                 void load();
               });
@@ -349,6 +478,23 @@ export default function TeamScreen() {
     backOr("/teams");
   };
 
+  /** Leaves or deletes the team, one request at a time. */
+  const depart = (request: () => Promise<unknown>, failureTitle: string) => {
+    if (departing.current) return;
+    departing.current = true;
+    void request()
+      .then(leaveScreen)
+      .catch((cause: unknown) => {
+        // 404: it already happened, e.g. the answer to an earlier try was lost.
+        if (cause instanceof ApiError && cause.status === 404) return leaveScreen();
+        alertFailure(failureTitle, cause);
+        void load();
+      })
+      .finally(() => {
+        departing.current = false;
+      });
+  };
+
   const leave = () => {
     if (!team) return;
     Alert.alert(
@@ -361,10 +507,7 @@ export default function TeamScreen() {
           style: "destructive",
           onPress: () => {
             if (simulatorPreview) return router.back();
-            void api
-              .leaveTeam(team.id)
-              .then(leaveScreen)
-              .catch((cause: unknown) => alertFailure("Couldn’t Leave Team", cause));
+            depart(() => api.leaveTeam(team.id), "Couldn’t Leave Team");
           },
         },
       ],
@@ -383,10 +526,7 @@ export default function TeamScreen() {
           style: "destructive",
           onPress: () => {
             if (simulatorPreview) return router.back();
-            void api
-              .deleteTeam(team.id)
-              .then(leaveScreen)
-              .catch((cause: unknown) => alertFailure("Couldn’t Delete Team", cause));
+            depart(() => api.deleteTeam(team.id), "Couldn’t Delete Team");
           },
         },
       ],

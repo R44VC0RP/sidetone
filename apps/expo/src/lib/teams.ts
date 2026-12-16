@@ -24,6 +24,14 @@ export function isUnsupportedRoute(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404 && error.code === undefined;
 }
 
+/**
+ * A request a screen can do without: `null` when the server predates its
+ * route, `undefined` when it failed otherwise (offline, a 5xx), so whatever
+ * it feeds keeps what it shows instead of going blank.
+ */
+export function secondary<T>(request: Promise<T>): Promise<T | null | undefined> {
+  return request.catch((cause: unknown) => (isUnsupportedRoute(cause) ? null : undefined));
+}
 export interface TeamSection {
   team: TeamSummaryDto;
   memberCount: number | null;
