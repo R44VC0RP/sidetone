@@ -12,30 +12,14 @@ import {
   type HarkPageSound,
 } from "@hark/contracts";
 import * as Notifications from "expo-notifications";
-import { ApiError, apiErrorFromBody } from "./api-error";
-import { API_URL, getCookie } from "./auth";
+import { request } from "./api";
+import { ApiError } from "./api-error";
 import { formatClock } from "./dates";
 
 /**
  * Alarms (1.4.3): the session API, the lock-screen token routes and the few
  * pure helpers the Alarms screens and the Inbox banner share.
  */
-
-async function request<T>(path: string, init?: RequestInit & { session?: boolean }): Promise<T> {
-  const { session = true, ...rest } = init ?? {};
-  const cookie = session ? getCookie() : undefined;
-  const response = await fetch(`${API_URL}${path}`, {
-    ...rest,
-    headers: {
-      "content-type": "application/json",
-      ...(cookie ? { cookie } : {}),
-      ...rest.headers,
-    },
-  });
-  const body = (await response.json().catch(() => null)) as T | null;
-  if (!response.ok || body === null) throw apiErrorFromBody(response.status, body);
-  return body;
-}
 
 const CREATE_KEYS = [
   "title",

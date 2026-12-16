@@ -49,14 +49,18 @@ export { ApiError, classifyNotificationDetailFailure } from "./api-error";
 /** How long a request may take; answers and the retry queues set shorter waits of their own. */
 const REQUEST_TIMEOUT_MS = 30_000;
 
+/** `session: false` leaves the session cookie out (a route with its own credential). */
+type ApiRequestInit = RequestInit & { session?: boolean };
+
 async function send<T>(
   path: string,
-  init: RequestInit | undefined,
+  init: ApiRequestInit | undefined,
   signal: AbortSignal,
 ): Promise<T> {
-  const cookie = getCookie();
+  const { session = true, ...rest } = init ?? {};
+  const cookie = session ? getCookie() : undefined;
   const response = await fetch(`${API_URL}${path}`, {
-    ...init,
+    ...rest,
     signal,
     // The session travels in the cookie header below. Left on, iOS's own
     // cookie store comma-joins whatever it holds for the host onto that
@@ -65,7 +69,7 @@ async function send<T>(
     headers: {
       "content-type": "application/json",
       ...(cookie ? { cookie } : {}),
-      ...init?.headers,
+      ...rest.headers,
     },
   });
   const body = (await response.json().catch(() => null)) as T | null;
@@ -75,7 +79,7 @@ async function send<T>(
   return body;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: ApiRequestInit): Promise<T> {
   const outer = init?.signal;
   if (outer?.aborted) throw new Error("fetch failed: The operation was aborted.");
   const controller = new AbortController();
