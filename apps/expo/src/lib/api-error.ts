@@ -40,6 +40,21 @@ export function isNetworkError(error: unknown): boolean {
   return error instanceof Error && /^fetch failed\b|network/i.test(error.message);
 }
 
+const CONNECTION = "Check your connection, then try again.";
+
+/**
+ * What went wrong, in words for the person: the server's message, the
+ * connection sentence when no response came, or one of the app's own
+ * sentences. A native module's exception text ("…UnexpectedException… (at
+ * Promise.swift:56)"; those errors carry a `code`) is never shown:
+ * `fallback` says it instead.
+ */
+export function failureText(cause: unknown, fallback = CONNECTION): string {
+  if (isNetworkError(cause)) return CONNECTION;
+  if (!(cause instanceof Error) || !cause.message) return fallback;
+  if (cause instanceof ApiError) return cause.message;
+  return "code" in cause ? fallback : cause.message;
+}
 export type NotificationDetailFailure = "not_found" | "unsupported_server" | "transient";
 
 /**
