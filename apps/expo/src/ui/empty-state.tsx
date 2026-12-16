@@ -1,6 +1,5 @@
 import { type SFSymbol, SymbolView } from "expo-symbols";
 import { ActivityIndicator, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
-import { ApiError } from "../lib/api-error";
 import { spoken } from "./a11y";
 import { Button } from "./button";
 import { Text } from "./text";
@@ -85,11 +84,7 @@ export function LoadingState() {
   );
 }
 
-/** True for failures to reach the server at all (no response). */
-export function isNetworkError(error: unknown): boolean {
-  if (error instanceof ApiError) return false;
-  return error instanceof TypeError || (error instanceof Error && /network/i.test(error.message));
-}
+export { isNetworkError } from "../lib/api-error";
 
 /** A load failed with nothing on screen: "Check your connection, then try again." */
 export function ErrorState({

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, apiErrorFromBody, classifyNotificationDetailFailure } from "./api-error";
+import {
+  ApiError,
+  apiErrorFromBody,
+  classifyNotificationDetailFailure,
+  isNetworkError,
+} from "./api-error";
 
 describe("apiErrorFromBody", () => {
   it("carries the structured message and code from a modern server", () => {
@@ -46,5 +51,30 @@ describe("classifyNotificationDetailFailure", () => {
       "transient",
     );
     expect(classifyNotificationDetailFailure(undefined)).toBe("transient");
+  });
+});
+
+describe("isNetworkError", () => {
+  it("recognises Expo fetch failures that never got a response", () => {
+    const timedOut = new Error(
+      "fetch failed: UnexpectedException: The request timed out. (at ExpoModulesCore/Promise.swift:56)",
+    );
+    const offline = new Error(
+      "fetch failed: UnexpectedException: The Internet connection appears to be offline. (at ExpoModulesCore/Promise.swift:56)",
+    );
+    expect(isNetworkError(timedOut)).toBe(true);
+    expect(isNetworkError(offline)).toBe(true);
+  });
+
+  it("still recognises React Native's fetch failure", () => {
+    expect(isNetworkError(new TypeError("Network request failed"))).toBe(true);
+    expect(isNetworkError(new Error("The network connection was lost."))).toBe(true);
+  });
+
+  it("leaves server answers and other errors alone", () => {
+    expect(isNetworkError(new ApiError("Pending invite limit reached", 409))).toBe(false);
+    expect(isNetworkError(new ApiError("Request failed (502)", 502))).toBe(false);
+    expect(isNetworkError(new Error("Could not open the share sheet"))).toBe(false);
+    expect(isNetworkError(undefined)).toBe(false);
   });
 });

@@ -26,6 +26,19 @@ export function apiErrorFromBody(status: number, body: unknown): ApiError {
   return new ApiError(message, status, code);
 }
 
+/**
+ * True for failures to reach the server at all (no response).
+ *
+ * Expo's fetch rejects with a plain `Error` whose message is
+ * `fetch failed: <native reason>` (a timeout, no connection, a failed DNS
+ * lookup), not the `TypeError("Network request failed")` React Native's fetch
+ * threw, so both shapes count.
+ */
+export function isNetworkError(error: unknown): boolean {
+  if (error instanceof ApiError) return false;
+  if (error instanceof TypeError) return true;
+  return error instanceof Error && /^fetch failed\b|network/i.test(error.message);
+}
 export type NotificationDetailFailure = "not_found" | "unsupported_server" | "transient";
 
 /**
