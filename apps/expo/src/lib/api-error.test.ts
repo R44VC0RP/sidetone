@@ -3,6 +3,7 @@ import {
   ApiError,
   apiErrorFromBody,
   classifyNotificationDetailFailure,
+  failureText,
   isNetworkError,
 } from "./api-error";
 
@@ -76,5 +77,41 @@ describe("isNetworkError", () => {
     expect(isNetworkError(new ApiError("Request failed (502)", 502))).toBe(false);
     expect(isNetworkError(new Error("Could not open the share sheet"))).toBe(false);
     expect(isNetworkError(undefined)).toBe(false);
+  });
+});
+
+describe("failureText", () => {
+  const fallback = "Couldn’t join this team.";
+
+  it("says to check the connection when no response came", () => {
+    const lost = new Error("fetch failed: UnexpectedException: The request timed out.");
+    expect(failureText(lost)).toBe("Check your connection, then try again.");
+    expect(failureText(lost, fallback)).toBe("Check your connection, then try again.");
+  });
+
+  it("shows the server's message and the app's own sentences", () => {
+    expect(failureText(new ApiError("This invite has expired.", 410), fallback)).toBe(
+      "This invite has expired.",
+    );
+    expect(failureText(new Error("This app is no longer available."), fallback)).toBe(
+      "This app is no longer available.",
+    );
+  });
+
+  it("never shows a native module's exception text", () => {
+    const native = Object.assign(
+      new Error(
+        "Error encountered while fetching Expo token: Error: fetch failed: UnexpectedException: The request timed out. (at Promise.swift:56).",
+      ),
+      { code: "ERR_NOTIFICATIONS_NETWORK_ERROR" },
+    );
+    expect(failureText(native, fallback)).toBe(fallback);
+    expect(failureText(native)).toBe("Check your connection, then try again.");
+  });
+
+  it("falls back when there is nothing to show", () => {
+    expect(failureText(undefined, fallback)).toBe(fallback);
+    expect(failureText(new Error(""), fallback)).toBe(fallback);
+    expect(failureText("nope")).toBe("Check your connection, then try again.");
   });
 });
