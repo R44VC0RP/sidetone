@@ -40,16 +40,28 @@ import type {
   TeamMemberDto,
   TeamRole,
 } from "@hark/contracts";
-import { apiErrorFromBody } from "./api-error";
+import { apiErrorFromBody, settleWithin } from "./api-error";
 import { API_URL, getCookie } from "./auth";
 
 export type { NotificationDetailFailure } from "./api-error";
 export { ApiError, classifyNotificationDetailFailure } from "./api-error";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+/** How long a request may take; answers and the retry queues set shorter waits of their own. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+async function send<T>(
+  path: string,
+  init: RequestInit | undefined,
+  signal: AbortSignal,
+): Promise<T> {
   const cookie = getCookie();
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
+    signal,
+    // The session travels in the cookie header below. Left on, iOS's own
+    // cookie store comma-joins whatever it holds for the host onto that
+    // header, and the server can no longer read the session from it.
+    credentials: "omit",
     headers: {
       "content-type": "application/json",
       ...(cookie ? { cookie } : {}),
@@ -57,12 +69,35 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   const body = (await response.json().catch(() => null)) as T | null;
-  if (!response.ok || body === null) {
-    throw apiErrorFromBody(response.status, body);
-  }
+  if (!response.ok) throw apiErrorFromBody(response.status, body);
+  // Cut off after the headers: the same as no response at all.
+  if (body === null) throw new Error("fetch failed: The response was incomplete.");
   return body;
 }
 
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const outer = init?.signal;
+  if (outer?.aborted) throw new Error("fetch failed: The operation was aborted.");
+  const controller = new AbortController();
+  const attempt = settleWithin(send<T>(path, init, controller.signal), REQUEST_TIMEOUT_MS, () =>
+    controller.abort(),
+  );
+  if (!outer) return attempt;
+  // The caller's abort settles the request at once, like the timeout does.
+  let abort = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    abort = () => {
+      controller.abort();
+      reject(new Error("fetch failed: The operation was aborted."));
+    };
+  });
+  outer.addEventListener("abort", abort);
+  try {
+    return await Promise.race([attempt, aborted]);
+  } finally {
+    outer.removeEventListener("abort", abort);
+  }
+}
 export const api = {
   listDevices: () => request<{ devices: DeviceDto[] }>("/api/devices"),
   registerDevice: (input: DeviceRegisterInput, options?: Pick<RequestInit, "signal">) =>

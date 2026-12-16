@@ -482,7 +482,8 @@ export const ANSWER_WAIT_MS = 10_000;
  * "sent"; "taken" when the server says the request already closed (answered
  * on another device, withdrawn, expired: ask `outcomesOf` which); either
  * way, and when the server refuses it (thrown), it leaves the queue.
- * "offline" when no response came back at all (no connection) and "slow"
+ * "offline" when the server never answered (no connection, a gateway
+ * error) and "slow"
  * when none came within `ANSWER_WAIT_MS`: the saved answer is then the
  * queue's to send when the connection works. A slow first attempt may still
  * arrive; it can't count twice, because the server takes one answer per
@@ -524,8 +525,9 @@ export async function sendAnswer(
     leaveAnswerToQueue(interaction.id);
     return "slow";
   } catch (error) {
-    // No HTTP response (an ApiError always has one): keep the answer.
-    if (!(error instanceof ApiError)) {
+    // No answer from the server itself (nothing came back, or only a
+    // gateway's page while it restarts): keep the answer.
+    if (!(error instanceof ApiError) || [502, 503, 504].includes(error.status)) {
       leaveAnswerToQueue(interaction.id);
       return "offline";
     }

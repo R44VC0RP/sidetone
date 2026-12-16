@@ -13,7 +13,7 @@ import {
   previewProjects,
   previewTeams,
 } from "./inbox-preview";
-import { onPageClaimed } from "./teams";
+import { onPageClaimed, secondary } from "./teams";
 import { cacheApps, cachedApp } from "./web-apps";
 
 /**
@@ -215,13 +215,20 @@ export function useDirectoryLoadFailed(): boolean {
   return useSyncExternalStore(subscribe, () => failed);
 }
 
+/** The parts of a load that failed; they keep what the last snapshot showed. */
+interface Missed {
+  oncall: boolean;
+  pending: boolean;
+  unread: boolean;
+}
+
 /**
  * Loads a fresh snapshot (demo data in the simulator) without publishing it.
  * `countsLoaded` is false when the inbox counts couldn't be loaded (they read 0).
  */
 async function loadDirectory(
   preview: boolean,
-): Promise<{ directory: Directory; countsLoaded: boolean }> {
+): Promise<{ directory: Directory; countsLoaded: boolean; missed: Missed }> {
   if (preview) {
     // Keep consent granted earlier in this preview session.
     const apps = previewApps.map((app) => cachedApp(app.id) ?? app);
@@ -237,30 +244,37 @@ async function loadDirectory(
         promptsWaiting: promptsWaitingCount(previewPending),
       },
       countsLoaded: false,
+      missed: { oncall: false, pending: false, unread: false },
     };
   }
   const [appResult, pendingResult, projectResult, teamResult, oncallResult] = await Promise.all([
     api.listApps(),
-    api.listPendingInteractions().catch(() => null),
-    api.listInboxProjects().catch(() => null),
+    secondary(api.listPendingInteractions()),
+    secondary(api.listInboxProjects()),
     // Older servers 404 here; team sections and on-call stay hidden.
     api.listTeams().catch((error: unknown) => {
       if (error instanceof ApiError && error.status === 404) return null;
       throw error;
     }),
-    api.getMyOncall().catch(() => null),
+    secondary(api.getMyOncall()),
   ]);
+  const pending = pendingResult?.interactions ?? [];
   return {
     directory: {
       apps: appResult.apps,
       teams: teamResult?.teams ?? null,
-      oncall: oncallResult,
+      oncall: oncallResult ?? null,
       unread: projectResult?.totalUnread ?? 0,
-      waiting: waitingCount(pendingResult?.interactions ?? []),
-      asksWaiting: asksWaitingCount(pendingResult?.interactions ?? []),
-      promptsWaiting: promptsWaitingCount(pendingResult?.interactions ?? []),
+      waiting: waitingCount(pending),
+      asksWaiting: asksWaitingCount(pending),
+      promptsWaiting: promptsWaitingCount(pending),
     },
-    countsLoaded: pendingResult !== null && projectResult !== null,
+    countsLoaded: Boolean(pendingResult && projectResult),
+    missed: {
+      oncall: oncallResult === undefined,
+      pending: pendingResult === undefined,
+      unread: projectResult === undefined,
+    },
   };
 }
 
@@ -296,15 +310,28 @@ function startLoad(): Promise<Directory> {
   const loadNumber = ++loadsStarted;
   const generation = directoryGeneration;
   const task = loadDirectory(simulatorPreview)
-    .then(({ directory: loaded, countsLoaded }) => {
+    .then(({ directory: loaded, countsLoaded, missed }) => {
       if (generation !== directoryGeneration) return loaded;
       cacheApps(loaded.apps);
       for (const change of unreadChanges) {
         if (change.includedFrom <= loadNumber) unreadChanges.delete(change);
       }
+      // A part that failed to load keeps what is on screen, so an open page
+      // and the badges don't vanish on a bad connection. The shown unread
+      // count already has every read-state change in it.
+      const shown = current;
       const directory = {
         ...loaded,
-        unread: Math.max(0, loaded.unread + unreadNotYetLoaded()),
+        ...(shown && missed.oncall ? { oncall: shown.oncall } : {}),
+        ...(shown && missed.pending
+          ? {
+              waiting: shown.waiting,
+              asksWaiting: shown.asksWaiting,
+              promptsWaiting: shown.promptsWaiting,
+            }
+          : {}),
+        unread:
+          shown && missed.unread ? shown.unread : Math.max(0, loaded.unread + unreadNotYetLoaded()),
       };
       publishDirectory(directory);
       // Same badge rule as the Inbox: pending requests plus unread notifications.

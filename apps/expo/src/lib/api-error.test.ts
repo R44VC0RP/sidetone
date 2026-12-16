@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   apiErrorFromBody,
   classifyNotificationDetailFailure,
   failureText,
   isNetworkError,
+  settleWithin,
 } from "./api-error";
 
 describe("apiErrorFromBody", () => {
@@ -26,7 +27,54 @@ describe("apiErrorFromBody", () => {
     // A JSON error without a code (or with a malformed one) is treated the same.
     expect(apiErrorFromBody(404, { error: "Not Found" }).code).toBeUndefined();
     expect(apiErrorFromBody(404, { error: "Not Found", code: 7 }).code).toBeUndefined();
-    expect(apiErrorFromBody(500, { nonsense: true }).message).toBe("Request failed (500)");
+    expect(apiErrorFromBody(403, { nonsense: true }).message).toBe("Request failed (403)");
+  });
+
+  it("gives a gateway's error page a sentence instead of a status code", () => {
+    // The tunnel answers 502 with HTML while the server restarts.
+    expect(apiErrorFromBody(502, null)).toMatchObject({
+      message: "Sidetone isn’t responding. Try again in a moment.",
+      status: 502,
+    });
+    expect(apiErrorFromBody(500, { error: "Database is locked" }).message).toBe(
+      "Database is locked",
+    );
+  });
+});
+
+describe("settleWithin", () => {
+  it("passes on what the work settles with", async () => {
+    await expect(settleWithin(Promise.resolve("ok"), 1000)).resolves.toBe("ok");
+    const refused = new ApiError("Nope", 400);
+    await expect(settleWithin(Promise.reject(refused), 1000)).rejects.toBe(refused);
+  });
+
+  it("fails like a lost connection when the work never settles", async () => {
+    vi.useFakeTimers();
+    try {
+      let cancelled = false;
+      const stalled = settleWithin(new Promise<string>(() => {}), 30_000, () => {
+        cancelled = true;
+      });
+      const outcome = stalled.catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(30_000);
+      const error = await outcome;
+      expect(cancelled).toBe(true);
+      expect(isNetworkError(error)).toBe(true);
+      expect(failureText(error)).toBe("Check your connection, then try again.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves no timer behind once the work settles", async () => {
+    vi.useFakeTimers();
+    try {
+      await settleWithin(Promise.resolve(1), 30_000);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
