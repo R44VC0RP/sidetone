@@ -50,11 +50,17 @@ import {
   readableText,
 } from "../../src/lib/asks";
 import { useSession } from "../../src/lib/auth";
-import { failureText, haptic } from "../../src/lib/haptics";
+import { alertFailure, haptic } from "../../src/lib/haptics";
 import {
   answerFailure,
+  currentHandledIds,
   markInteractionHandled,
+  markInteractionQueued,
+  outcomesOf,
   rememberInteraction,
+  saveAskDraft,
+  sendAnswer,
+  settleRequests,
 } from "../../src/lib/inbox-cache";
 import { DEVICE_ID_KEY, type InteractionAnswer } from "../../src/lib/interactions";
 import { useLayout } from "../../src/lib/layout";
@@ -269,6 +275,8 @@ export function AsksDeckView({
   const loadSeqRef = useRef(0);
   const pendingCommitRef = useRef<PendingCommit | null>(null);
   const inFlightAsksRef = useRef(new Map<string, InboxInteractionDto>());
+  // The last load's asks: its project counts still include any answered here since.
+  const fetchedAsksRef = useRef<readonly InboxInteractionDto[]>([]);
   const skippedOrderRef = useRef<string[]>([]);
   const previewAnsweredRef = useRef(new Set<string>());
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -323,9 +331,13 @@ export function AsksDeckView({
   }, []);
 
   const mergeFetchedAsks = useCallback((incoming: readonly InboxInteractionDto[]) => {
+    fetchedAsksRef.current = incoming;
     const pendingId = pendingCommitRef.current?.ask.id ?? null;
+    // An answer waiting in the retry queue keeps its ask open on the server
+    // until the queue delivers it: its card doesn't come back meanwhile.
+    const handled = currentHandledIds();
     const active = incoming.filter(
-      (ask) => ask.id !== pendingId && !inFlightAsksRef.current.has(ask.id),
+      (ask) => ask.id !== pendingId && !inFlightAsksRef.current.has(ask.id) && !handled.has(ask.id),
     );
     const skippedSet = new Set(skippedOrderRef.current);
     const fresh = active.filter((ask) => !skippedSet.has(ask.id));
@@ -378,8 +390,12 @@ export function AsksDeckView({
         if (top && top.id !== id) resetCardAnim();
         return promoted;
       }
-      // Answered here a moment ago (Undo window or sending): nothing to reopen.
-      if (pendingCommitRef.current?.ask.id === id || inFlightAsksRef.current.has(id)) {
+      // Answered here (Undo window, sending, or waiting in the retry queue): nothing to reopen.
+      if (
+        pendingCommitRef.current?.ask.id === id ||
+        inFlightAsksRef.current.has(id) ||
+        currentHandledIds().has(id)
+      ) {
         return merged;
       }
       if (usePreview) {
@@ -476,41 +492,78 @@ export function AsksDeckView({
       inFlightAsksRef.current.set(entry.ask.id, entry.ask);
       if (mountedRef.current) setPendingIdsVersion((v) => v + 1);
 
+      const text = answerText(entry.ask, {
+        action: entry.answer.action,
+        options: entry.answer.action === "choose" ? entry.answer.options : undefined,
+      });
       try {
+        // Saved in the retry queue before it goes out, so an answer still
+        // arrives when its request fails after the deck has closed. A device
+        // set up without notifications has no queue: it sends directly.
         const deviceId = await SecureStore.getItemAsync(DEVICE_ID_KEY).catch(() => null);
-        await api.respondToInteraction(entry.ask.id, {
-          ...entry.answer,
-          actionDigest: entry.ask.actionDigest,
-          ...(deviceId ? { deviceId } : {}),
-        });
-        const text = answerText(entry.ask, {
-          action: entry.answer.action,
-          options: entry.answer.action === "choose" ? entry.answer.options : undefined,
-        });
+        const sent = deviceId
+          ? await sendAnswer(entry.ask, entry.answer)
+          : await api
+              .respondToInteraction(entry.ask.id, {
+                ...entry.answer,
+                actionDigest: entry.ask.actionDigest,
+              })
+              .then(
+                () => "sent" as const,
+                (error: unknown) => {
+                  const closed =
+                    error instanceof ApiError &&
+                    (error.status === 404 ||
+                      (error.status === 409 && /terminal/i.test(error.message)));
+                  if (closed) return "taken" as const;
+                  throw error;
+                },
+              );
         cardDraftsRef.current.delete(entry.ask.id);
+        if (sent === "taken") {
+          // Closed on the server first: the Inbox row settles with what really happened.
+          const [settled] = await outcomesOf([entry.ask], Date.now());
+          if (settled) settleRequests([settled]);
+          haptic.warning();
+          saveAskDraft(entry.ask.id, { note: "", selected: [] });
+          if (mountedRef.current) {
+            showNotice("Already answered or closed elsewhere.", "info");
+            void loadAsks(selectedProjectRef.current);
+          }
+          return;
+        }
+        if (sent === "offline" || sent === "slow") {
+          haptic.warning();
+          markInteractionQueued(entry.ask, entry.answer.action, sent, text);
+          const words =
+            entry.answer.action === "more_context"
+              ? "Asked for more context"
+              : entry.answer.action === "dismiss"
+                ? "Dismissed"
+                : "Answer sent";
+          const when =
+            sent === "offline"
+              ? "will send when you’re back online"
+              : "will send when the connection responds";
+          AccessibilityInfo.announceForAccessibility(`${words}, ${when}`);
+          // No reload: with the connection just failed, it would only fail too.
+          showNotice(`W${when.slice(1)}.`, "info");
+          return;
+        }
         markInteractionHandled(entry.ask, entry.answer.action, text);
         if (mountedRef.current) {
           void loadAsks(selectedProjectRef.current);
         }
       } catch (error) {
-        const alreadyClosed =
-          error instanceof ApiError &&
-          (error.status === 404 || (error.status === 409 && /terminal/i.test(error.message)));
-        if (alreadyClosed) {
-          cardDraftsRef.current.delete(entry.ask.id);
-          if (mountedRef.current) {
-            showNotice("Already answered or closed elsewhere.", "info");
-            void loadAsks(selectedProjectRef.current);
-          }
-        } else if (mountedRef.current) {
-          // Restore the ask to the top of the deck so the person's answer is never silently lost.
-          haptic.error();
+        // Refused, so nothing waits in the queue: the alert shows even once
+        // the deck has closed, and an open deck puts the card back on top.
+        alertFailure("Couldn’t Send Answer", answerFailure(error));
+        if (mountedRef.current) {
           resetCardAnim();
           setQueue((current) =>
             current.some((item) => item.id === entry.ask.id) ? current : [entry.ask, ...current],
           );
           setAnsweredInFilter((count) => Math.max(0, count - 1));
-          showNotice(`Couldn’t send response: ${failureText(answerFailure(error))}`, "error", 5500);
         }
       } finally {
         inFlightAsksRef.current.delete(entry.ask.id);
@@ -646,8 +699,16 @@ export function AsksDeckView({
       const key = ask.projectId ?? INBOX_UNFILED_PROJECT;
       subtracted.set(key, (subtracted.get(key) ?? 0) + 1);
     };
+    const pendingId = pendingCommitRef.current?.ask.id ?? null;
     if (pendingCommitRef.current) bump(pendingCommitRef.current.ask);
     for (const ask of inFlightAsksRef.current.values()) bump(ask);
+    // Answered here since the last load, sent or waiting in the retry queue.
+    const handled = currentHandledIds();
+    for (const ask of fetchedAsksRef.current) {
+      if (handled.has(ask.id) && ask.id !== pendingId && !inFlightAsksRef.current.has(ask.id)) {
+        bump(ask);
+      }
+    }
     if (subtracted.size === 0) return projects;
     return projects
       .map((project) => {

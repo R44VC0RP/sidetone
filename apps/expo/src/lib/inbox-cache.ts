@@ -534,7 +534,11 @@ export async function sendAnswer(
     // Any response settles it here; the queue must not send it again.
     await removeQueuedAnswer(interaction.id).catch(() => {});
     // 409 "already terminal" (the other 409 is a changed request, an error).
-    const taken = error.status === 404 || (error.status === 409 && /terminal/i.test(error.message));
+    // A 404 "Device not found" is about this device's registration, not the
+    // request, which may well still be open.
+    const taken =
+      (error.status === 404 && error.message !== "Device not found") ||
+      (error.status === 409 && /terminal/i.test(error.message));
     if (taken) return "taken";
     throw error;
   } finally {
