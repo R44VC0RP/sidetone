@@ -12,7 +12,7 @@ import { HoldHint } from "../../src/components/web/hold-hint";
 import { LaunchErrorView, SigningInView } from "../../src/components/web/launch-state";
 import { WebBarItems, type WebChrome, webHeaderOptions } from "../../src/components/web/web-header";
 import { ApiError, api } from "../../src/lib/api";
-import { alertFailure } from "../../src/lib/haptics";
+import { alertFailure, failureText } from "../../src/lib/haptics";
 import { isHttpUrl, openExternalLink } from "../../src/lib/inbox-body";
 import { previewApps } from "../../src/lib/inbox-preview";
 import { onKeyCommand } from "../../src/lib/key-commands";
@@ -150,9 +150,7 @@ export default function WebAppScreen() {
       setErrorMessage(
         error instanceof ApiError && error.status === 404
           ? "This app was removed."
-          : error instanceof Error
-            ? error.message
-            : "Couldn’t open this app.",
+          : failureText(error, "Couldn’t open this app."),
       );
       setPhase("error");
     }
@@ -227,7 +225,7 @@ export default function WebAppScreen() {
       await pass;
       setPhase("ready");
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Couldn’t sign in.");
+      setErrorMessage(failureText(error, "Couldn’t sign in."));
       setPhase("error");
     }
   };

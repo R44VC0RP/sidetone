@@ -8,7 +8,7 @@ import { SymbolView } from "expo-symbols";
 import { useState } from "react";
 import { ActivityIndicator, Alert, Image, StyleSheet, View } from "react-native";
 import { type AppIconOption, appIconOptions } from "../../src/lib/app-icons";
-import { haptic } from "../../src/lib/haptics";
+import { failureText, haptic } from "../../src/lib/haptics";
 import { Cell, List, Section } from "../../src/ui/list";
 import { Text } from "../../src/ui/text";
 import { colors, metrics, palette, radius } from "../../src/ui/tokens";
@@ -31,10 +31,7 @@ export default function AppIconScreen() {
       setCurrent(await setAlternateAppIcon(option.alternateName));
     } catch (error) {
       haptic.error();
-      Alert.alert(
-        "Couldn’t Change App Icon",
-        error instanceof Error ? error.message : "Try again.",
-      );
+      Alert.alert("Couldn’t Change App Icon", failureText(error, "Try again."));
     } finally {
       setChanging(null);
     }

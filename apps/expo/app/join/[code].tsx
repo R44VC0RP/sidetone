@@ -8,7 +8,7 @@ import { confirmSwitchAccount } from "../../src/lib/account";
 import { ApiError, api } from "../../src/lib/api";
 import { refreshDirectory } from "../../src/lib/app-directory";
 import { useSession } from "../../src/lib/auth";
-import { haptic } from "../../src/lib/haptics";
+import { failureText, haptic } from "../../src/lib/haptics";
 import { PREVIEW_TEAM_ID, previewInvite } from "../../src/lib/inbox-preview";
 import { isPad } from "../../src/lib/layout";
 import { backOr, leaveSheetThenPush } from "../../src/lib/navigation";
@@ -66,37 +66,34 @@ export default function JoinTeamSheet() {
     if (signedOut && code) void SecureStore.setItemAsync(PENDING_JOIN_CODE_KEY, code);
   }, [signedOut, code]);
 
-  const load = useCallback(() => {
+  const load = useCallback(async (): Promise<TeamInvitePreviewDto | null> => {
     if (simulatorPreview) {
       setInvite(previewInvite);
-      return;
+      return previewInvite;
     }
-    void api
-      .previewTeamInvite(code)
-      .then((result) => {
-        setInvite(result);
-        setFailure(null);
-      })
-      .catch((cause: unknown) =>
-        setFailure(
-          cause instanceof ApiError && (cause.status === 404 || cause.status === 410)
-            ? {
-                kind: "unavailable",
-                message:
-                  "This invite has expired or was already used. Ask your teammate for a new link.",
-              }
-            : isNetworkError(cause)
-              ? { kind: "network" }
-              : {
-                  kind: "other",
-                  message: cause instanceof Error ? cause.message : undefined,
-                },
-        ),
+    try {
+      const result = await api.previewTeamInvite(code);
+      setInvite(result);
+      setFailure(null);
+      return result;
+    } catch (cause) {
+      setFailure(
+        cause instanceof ApiError && (cause.status === 404 || cause.status === 410)
+          ? {
+              kind: "unavailable",
+              message:
+                "This invite has expired or was already used. Ask your teammate for a new link.",
+            }
+          : isNetworkError(cause)
+            ? { kind: "network" }
+            : { kind: "other", message: failureText(cause) },
       );
+      return null;
+    }
   }, [code]);
 
   useEffect(() => {
-    if (!signedOut) load();
+    if (!signedOut) void load();
   }, [load, signedOut]);
 
   // Sign In shows the invite while the person signs in.
@@ -143,11 +140,20 @@ export default function JoinTeamSheet() {
       haptic.success();
       showTeamApps(result.team.id);
     } catch (cause) {
+      // No answer, or a 404 after a try whose answer was lost: the join may
+      // have gone through, and the preview then says "You’re on" the team.
+      if (!(cause instanceof ApiError) || cause.status === 404) {
+        const latest = await load();
+        if (latest?.viewer?.member && latest.viewer.teamId) {
+          haptic.success();
+          return;
+        }
+      }
       haptic.error();
       // 403: the invite was sent to another email address. Said as a notice
       // with a way forward, not as an error under a Join that can't work.
       if (cause instanceof ApiError && cause.status === 403) setWrongAccount(true);
-      else setJoinError(cause instanceof Error ? cause.message : "Couldn’t join this team.");
+      else setJoinError(failureText(cause, "Couldn’t join this team."));
     } finally {
       setJoining(false);
     }
@@ -171,7 +177,7 @@ export default function JoinTeamSheet() {
               network={failure.kind === "network"}
               onRetry={() => {
                 setFailure(null);
-                load();
+                void load();
               }}
               title="Couldn’t Load Invite"
             />

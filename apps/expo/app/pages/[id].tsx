@@ -408,8 +408,21 @@ export default function PageSheet() {
                   haptic.success();
                   apply(next);
                 } catch (cause) {
-                  if (cause instanceof ApiError && cause.status === 409) await alreadyHandled();
-                  else alertFailure("Couldn’t Escalate", cause);
+                  if (cause instanceof ApiError && cause.status === 409) {
+                    await alreadyHandled();
+                    return;
+                  }
+                  // No answer: it may have gone through, and escalating again
+                  // would page the step after it too.
+                  const latest = cause instanceof ApiError ? null : await load();
+                  if (
+                    latest &&
+                    (latest.escalationStep > current.escalationStep ||
+                      latest.status !== current.status)
+                  ) {
+                    haptic.success();
+                    apply(latest);
+                  } else alertFailure("Couldn’t Escalate", cause);
                 } finally {
                   setBusy(null);
                 }
@@ -419,7 +432,7 @@ export default function PageSheet() {
         ],
       );
     },
-    [alreadyHandled, apply],
+    [alreadyHandled, apply, load],
   );
 
   // The Escalate notification action lands here and asks once.
