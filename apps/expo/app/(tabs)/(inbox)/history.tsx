@@ -136,6 +136,9 @@ export default function HistoryScreen() {
     } catch {
       // Keep the rows already on screen.
     } finally {
+      // A next page the refresh overtook is dropped without settling: its
+      // spinner would otherwise stay and block paging.
+      setStatus((current) => (current === "more" ? "idle" : current));
       setRefreshing(false);
     }
   };
