@@ -18,6 +18,7 @@ import { trackAppEvent } from "../src/lib/analytics";
 import { api } from "../src/lib/api";
 import { signInWithApple } from "../src/lib/apple-auth";
 import { authClient, useSession } from "../src/lib/auth";
+import { failureText } from "../src/lib/haptics";
 import { deviceNoun } from "../src/lib/layout";
 import { continuedWithoutNotifications } from "../src/lib/setup";
 import { PENDING_JOIN_CODE_KEY } from "../src/lib/teams";
@@ -53,8 +54,7 @@ function signInError(error: unknown, provider: "Apple" | "Google"): string {
   if (typeof code === "string" && code.startsWith("ERR_")) {
     return `Couldn’t sign in with ${provider}. Try again.`;
   }
-  if (error instanceof Error && error.message) return error.message;
-  return `Couldn’t sign in with ${provider}. Try again.`;
+  return failureText(error, `Couldn’t sign in with ${provider}. Try again.`);
 }
 
 /**

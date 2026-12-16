@@ -1,10 +1,17 @@
 import type { PendingTeamInviteDto } from "@hark/contracts";
 import { useRef, useState } from "react";
 import { ApiError, api } from "../../lib/api";
-import { haptic } from "../../lib/haptics";
+import { failureText, haptic } from "../../lib/haptics";
 import { Section } from "../../ui/list";
 import { Text } from "../../ui/text";
 import { StepRow } from "./step-row";
+
+/** An accept that got no answer went through when the invite is no longer pending. */
+async function acceptedAnyway(cause: unknown, inviteId: string): Promise<boolean> {
+  if (cause instanceof ApiError) return false;
+  const pending = await api.listPendingInvites().catch(() => null);
+  return pending !== null && !pending.invites.some((item) => item.id === inviteId);
+}
 
 /**
  * Invites sent to the signed-in person's address, for someone who installed
@@ -12,7 +19,7 @@ import { StepRow } from "./step-row";
  * past Set Up (the Teams tab, `prominent` like its other headers). Join accepts
  * one by its ID (codes are stored hashed, so there is no link to open) and
  * the row goes away; `onChange` gets what is left and whether a team was
- * joined, so Set Up can ask what that team needs.
+ * (or may have been) joined, so Set Up can ask what that team needs.
  */
 export function PendingInvites({
   invites,
@@ -35,19 +42,23 @@ export function PendingInvites({
     setJoining(invite.id);
     setError(null);
     try {
-      await api.acceptPendingInvite(invite.id);
+      await api.acceptPendingInvite(invite.id).catch(async (cause: unknown) => {
+        if (!(await acceptedAnyway(cause, invite.id))) throw cause;
+      });
       haptic.success();
       const rest = invitesRef.current.filter((item) => item.id !== invite.id);
       onChange(rest, true);
     } catch (cause) {
       haptic.error();
       if (cause instanceof ApiError && cause.status === 404) {
-        const message = `The invite to ${invite.teamName} was used, revoked or has expired.`;
+        // Used, revoked, expired, or accepted by a try whose answer was lost:
+        // the teams are reloaded in case it was that.
+        const message = "This invite is no longer open.";
         setError(message);
         const rest = invitesRef.current.filter((item) => item.id !== invite.id);
-        onChange(rest, false, message);
+        onChange(rest, true, message);
       } else {
-        setError(cause instanceof Error ? cause.message : "Couldn’t join this team.");
+        setError(failureText(cause, "Couldn’t join this team."));
       }
     } finally {
       setJoining(null);

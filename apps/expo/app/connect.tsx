@@ -10,9 +10,9 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { api } from "../src/lib/api";
+import { ApiError, api } from "../src/lib/api";
 import { formatClock } from "../src/lib/dates";
-import { haptic } from "../src/lib/haptics";
+import { failureText, haptic } from "../src/lib/haptics";
 import { deviceNoun } from "../src/lib/layout";
 import { backOr } from "../src/lib/navigation";
 import { ErrorState, isNetworkError, LoadingState } from "../src/ui/empty-state";
@@ -56,15 +56,18 @@ export default function ConnectServiceSheet() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [received, setReceived] = useState<EventDto | null>(null);
 
-  const read = useCallback(async () => {
+  /** Shows the services; true when one has a URL to show. */
+  const read = useCallback(async (): Promise<boolean> => {
     setLoad("loading");
     try {
       const { services } = await api.listServices();
       const usable = services.find((item) => item.webhookUrl);
       if (usable?.webhookUrl) setService({ id: usable.id, webhookUrl: usable.webhookUrl });
       setLoad("ready");
+      return Boolean(usable?.webhookUrl);
     } catch (cause) {
       setLoad(isNetworkError(cause) ? "network" : "failed");
+      return false;
     }
   }, []);
 
@@ -109,8 +112,14 @@ export default function ConnectServiceSheet() {
       setService({ id: created.service.id, webhookUrl: created.webhookUrl });
       haptic.success();
     } catch (cause) {
+      // No answer: the URL may have been made, and creating again would make
+      // a second one. Reading the services shows it if so.
+      if (!(cause instanceof ApiError) && (await read())) {
+        haptic.success();
+        return;
+      }
       haptic.error();
-      setCreateError(cause instanceof Error ? cause.message : "Couldn’t create a webhook URL.");
+      setCreateError(failureText(cause, "Couldn’t create a webhook URL."));
     } finally {
       creatingRef.current = false;
       setCreating(false);

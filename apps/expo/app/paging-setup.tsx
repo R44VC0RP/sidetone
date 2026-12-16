@@ -9,6 +9,7 @@ import { registerThisDevice } from "../src/lib/account";
 import { useDirectory } from "../src/lib/app-directory";
 import { useSession } from "../src/lib/auth";
 import { criticalAlertsEnabled } from "../src/lib/critical-alerts";
+import { failureText } from "../src/lib/haptics";
 import { deviceNoun } from "../src/lib/layout";
 import { backOr } from "../src/lib/navigation";
 import { pagingTeams, useDeviceReadiness } from "../src/lib/setup";
@@ -43,7 +44,12 @@ export default function PagingSetupSheet() {
     try {
       await registerThisDevice();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Registration failed.");
+      setError(
+        failureText(
+          cause,
+          `Couldn’t register this ${deviceNoun}. Check your connection, then try again.`,
+        ),
+      );
     } finally {
       setRegistering(false);
       await refresh();

@@ -57,6 +57,7 @@ export default function AppInfoSheet() {
   const [failure, setFailure] = useState<LoadFailure | null>(null);
   const [saving, setSaving] = useState(false);
   const [moving, setMoving] = useState(false);
+  const removing = useRef(false);
   const shareRow = useRef<View>(null);
 
   const load = useCallback(() => {
@@ -217,7 +218,7 @@ export default function AppInfoSheet() {
   };
 
   const remove = () => {
-    if (!app) return;
+    if (!app || removing.current) return;
     Alert.alert(
       app.team ? `Remove ${app.name} from ${app.team.name}?` : `Remove ${app.name}?`,
       app.team
@@ -233,8 +234,14 @@ export default function AppInfoSheet() {
               router.dismissTo("/apps");
               return;
             }
+            if (removing.current) return;
+            removing.current = true;
             void api
               .removeApp(app.id)
+              .catch((cause: unknown) => {
+                // 404: already gone, e.g. the answer to an earlier try was lost.
+                if (!(cause instanceof ApiError && cause.status === 404)) throw cause;
+              })
               .then(() => {
                 haptic.success();
                 void refreshDirectory().catch(() => {});
@@ -242,6 +249,9 @@ export default function AppInfoSheet() {
               })
               .catch((cause: unknown) => {
                 alertFailure("Couldn’t Remove App", cause);
+              })
+              .finally(() => {
+                removing.current = false;
               });
           },
         },

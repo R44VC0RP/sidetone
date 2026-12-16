@@ -24,6 +24,7 @@ import { api } from "../src/lib/api";
 import { refreshDirectory, useDirectory } from "../src/lib/app-directory";
 import { useSession } from "../src/lib/auth";
 import { criticalAlertsEnabled, readCriticalAlertState } from "../src/lib/critical-alerts";
+import { failureText } from "../src/lib/haptics";
 import { DEVICE_ID_KEY } from "../src/lib/interactions";
 import { deviceNoun, isPad } from "../src/lib/layout";
 import {
@@ -175,7 +176,12 @@ export default function SetUpScreen() {
     } catch (err) {
       if (!preserveReadyState) {
         setRegistration("error");
-        setLastError(err instanceof Error ? err.message : "Registration failed.");
+        setLastError(
+          failureText(
+            err,
+            `Couldn’t register this ${deviceNoun}. Check your connection, then try again.`,
+          ),
+        );
       }
     }
   }, []);
