@@ -39,6 +39,7 @@ export function isNetworkError(error: unknown): boolean {
   if (error instanceof TypeError) return true;
   return error instanceof Error && /^fetch failed\b|network/i.test(error.message);
 }
+
 export type NotificationDetailFailure = "not_found" | "unsupported_server" | "transient";
 
 /**
