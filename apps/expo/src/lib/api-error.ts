@@ -21,7 +21,14 @@ export class ApiError extends Error {
 /** Builds the ApiError for a non-OK or unparsable response body. */
 export function apiErrorFromBody(status: number, body: unknown): ApiError {
   const record = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
-  const message = typeof record.error === "string" ? record.error : `Request failed (${status})`;
+  // A 5xx without the server's own words is a gateway page (the tunnel while
+  // the server restarts), not something to print a status code for.
+  const message =
+    typeof record.error === "string"
+      ? record.error
+      : status >= 500
+        ? "Sidetone isn’t responding. Try again in a moment."
+        : `Request failed (${status})`;
   const code = typeof record.code === "string" ? record.code : undefined;
   return new ApiError(message, status, code);
 }
@@ -40,6 +47,35 @@ export function isNetworkError(error: unknown): boolean {
   return error instanceof Error && /^fetch failed\b|network/i.test(error.message);
 }
 
+/**
+ * `work`, or a failed-connection error once `ms` pass without it settling
+ * (`onTimeout` runs first, to cancel it). Expo's fetch has no timeout of its
+ * own, and reading a body never settles when the connection drops after the
+ * headers arrived, so a request awaited without this can hold its caller,
+ * and every queue waiting behind it, for good.
+ */
+export function settleWithin<T>(
+  work: PromiseLike<T>,
+  ms: number,
+  onTimeout?: () => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      onTimeout?.();
+      reject(new Error("fetch failed: The request timed out."));
+    }, ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 const CONNECTION = "Check your connection, then try again.";
 
 /**

@@ -4,7 +4,8 @@ import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import { Alert, Platform } from "react-native";
 import { trackAppEvent, trackOnboardingCompleted } from "./analytics";
-import { api } from "./api";
+import { ApiError, api } from "./api";
+import { settleWithin } from "./api-error";
 import { resetDirectory } from "./app-directory";
 import { authClient } from "./auth";
 import { readCriticalAlertState } from "./critical-alerts";
@@ -40,6 +41,8 @@ let authGeneration = 0;
 const registrationControllers = new Set<AbortController>();
 let signOutInFlight = false;
 let deleteInFlight = false;
+/** How long sign-out and account deletion wait for each of their requests. */
+const ACCOUNT_REQUEST_MS = 15_000;
 
 function invalidateRegistrations(): void {
   authGeneration += 1;
@@ -173,22 +176,22 @@ async function signOut(onFailed?: () => void): Promise<void> {
   if (signOutInFlight) return;
   signOutInFlight = true;
   invalidateRegistrations();
-  let unregistered = false;
   try {
     try {
-      await unregisterPushToken();
-      unregistered = true;
-    } catch {
-      // Best effort: the server also deactivates stale tokens.
+      await settleWithin(unregisterPushToken(), ACCOUNT_REQUEST_MS);
+    } catch (error) {
+      // Unreachable server: this device would stay registered there and keep
+      // getting the account's notifications on Sign In. Stop while nothing
+      // has changed, so the alert is true and trying again works.
+      if (!(error instanceof ApiError)) throw error;
+      // It answered and refused: the server also deactivates stale tokens.
     }
-    const result = await authClient.signOut();
-    if (result?.error) {
-      throw new Error(result.error.message ?? "Sign out was not completed.");
-    }
+    // Better Auth forgets the session on this device before it asks the
+    // server, so from here the person is signed out whatever comes back.
+    await settleWithin(authClient.signOut(), ACCOUNT_REQUEST_MS).catch(() => {});
     await clearDevice();
     leaveAppTo("/");
   } catch (error) {
-    if (unregistered) void registerThisDevice().catch(() => {});
     onFailed?.();
     alertFailure("Couldn’t Sign Out", error);
   } finally {
@@ -203,10 +206,15 @@ async function deleteAccount(onFailed?: () => void): Promise<void> {
   try {
     // Device rows cascade on user deletion; never unregister first or a failed
     // deletion silently leaves the account active with broken notifications.
-    const result = await authClient.deleteUser();
-    if (result.error) {
+    const deletion = authClient.deleteUser();
+    const result = await settleWithin<Awaited<typeof deletion>>(deletion, ACCOUNT_REQUEST_MS);
+    // 401: the session is gone already, as after an earlier try whose answer
+    // was lost. Finish here instead of failing every retry.
+    const gone = result.error?.status === 401;
+    if (result.error && !gone) {
       throw new Error(result.error.message ?? "Account deletion was not completed.");
     }
+    if (gone) await settleWithin(authClient.signOut(), ACCOUNT_REQUEST_MS).catch(() => {});
     await clearDevice();
     leaveAppTo("/");
   } catch (error) {

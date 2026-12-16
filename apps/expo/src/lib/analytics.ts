@@ -57,6 +57,8 @@ export async function trackAppEvent(
     };
     const response = await fetch(`${API_URL}/api/analytics/events`, {
       method: "POST",
+      // As in `api.ts`: the cookie header is the only cookie source.
+      credentials: "omit",
       headers: {
         "content-type": "application/json",
         ...(getCookie() ? { cookie: getCookie() } : {}),
