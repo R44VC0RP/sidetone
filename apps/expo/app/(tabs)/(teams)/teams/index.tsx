@@ -1,4 +1,4 @@
-import type { PendingTeamInviteDto, TeamDto } from "@hark/contracts";
+import { type PendingTeamInviteDto, sanitizeDisplayText, type TeamDto } from "@hark/contracts";
 import * as Device from "expo-device";
 import { Stack, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -6,7 +6,7 @@ import { Alert } from "react-native";
 import { PendingInvites } from "../../../../src/components/setup/pending-invites";
 import { OncallStatusRow, oncallStatus } from "../../../../src/components/teams/oncall-status";
 import { PageRow, sortPages } from "../../../../src/components/teams/page-row";
-import { api } from "../../../../src/lib/api";
+import { ApiError, api } from "../../../../src/lib/api";
 import {
   refreshDirectory,
   useDirectory,
@@ -46,6 +46,25 @@ async function loadPendingInvites(): Promise<PendingTeamInviteDto[]> {
   } catch {
     return [];
   }
+}
+
+/**
+ * A create request that got no answer may still have made the team: a new
+ * one with this name after a reload is it, so it isn't created twice.
+ * Rethrows `cause` otherwise.
+ */
+async function findCreatedTeam(
+  cause: unknown,
+  name: string,
+  knownIds: Set<string>,
+): Promise<TeamDto> {
+  if (cause instanceof ApiError) throw cause;
+  const directory = await refreshDirectory().catch(() => null);
+  const created = directory?.teams?.find(
+    (team) => !knownIds.has(team.id) && team.name === sanitizeDisplayText(name),
+  );
+  if (!created) throw cause;
+  return created;
 }
 
 /**
@@ -99,6 +118,7 @@ export default function TeamsScreen() {
       const name = value?.trim();
       if (!name || creating.current) return;
       creating.current = true;
+      const knownIds = new Set((directory?.teams ?? []).map((team) => team.id));
       try {
         let team: TeamDto;
         if (simulatorPreview) {
@@ -115,7 +135,10 @@ export default function TeamsScreen() {
           };
           previewTeams.push(team);
         } else {
-          team = (await api.createTeam(name)).team;
+          team = await api.createTeam(name).then(
+            (result) => result.team,
+            (cause: unknown) => findCreatedTeam(cause, name, knownIds),
+          );
         }
         router.push({ pathname: "/teams/[id]", params: { id: team.id } });
         void refreshDirectory().catch(() => {});
@@ -125,7 +148,7 @@ export default function TeamsScreen() {
         creating.current = false;
       }
     },
-    [router],
+    [router, directory],
   );
 
   const newTeam = useCallback(() => {
