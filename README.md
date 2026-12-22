@@ -319,5 +319,4 @@ its scopes, and its request and response schemas are described by the public Ope
 
 ## License
 
-Sidetone is source-available under the
-[MIT License](./LICENSE).
+Sidetone is licensed under the [MIT License](./LICENSE).
