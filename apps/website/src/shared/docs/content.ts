@@ -108,7 +108,7 @@ export const DOC_CONTENT: DocSection[] = [
     lead: "Sidetone turns an HTTP request into a source-branded iPhone notification. Create a service, then POST JSON to its secret webhook URL.",
     subsections: [
       {
-        id: "what-hark-is",
+        id: "what-sidetone-is",
         blocks: [
           {
             kind: "p",
@@ -493,7 +493,7 @@ export const DOC_CONTENT: DocSection[] = [
     "expiresInSeconds": 900,
     "correlationId": "deploy-184",
     "callback": {
-      "url": "https://ci.example.com/hark-response",
+      "url": "https://ci.example.com/sidetone-response",
       "token": "private-callback-token"
     }
   }
@@ -1416,7 +1416,7 @@ sidetone apps remove app_...`,
             kind: "steps",
             items: [
               "Checks your existing teams, on-call rotation, and Critical Alerts readiness via MCP or `sidetone`.",
-              "Creates a paging webhook source wired to your on-call group and stores the URL in `HARK_PAGING_WEBHOOK_URL` (never hardcoded or committed).",
+              "Creates a paging webhook source wired to your on-call group and stores the URL in `SIDETONE_PAGING_WEBHOOK_URL` (never hardcoded or committed).",
               "Adds a zero-dependency TypeScript or Python helper with a 5-second timeout, production-only guard, `dedupKey` repeat merging, and `action: resolve` auto-recovery.",
               "Wires `high` urgency only for real outages (sustained 5xx spikes, failed health checks, database unreachable, payment errors) and skips noisy 4xx traffic.",
               "Verifies delivery with a quiet `low` urgency smoke test and immediate recovery, plus a personal Ring me test on your own phone.",

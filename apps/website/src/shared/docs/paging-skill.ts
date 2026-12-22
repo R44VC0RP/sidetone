@@ -89,9 +89,10 @@ Or in the web dashboard: **Team → Sources → Create a source**, pick the on-c
 
 ### Credential hygiene (mandatory)
 
-- Store the returned webhook URL **only** in an environment variable: \`HARK_PAGING_WEBHOOK_URL\`.
+- Store the returned webhook URL **only** in an environment variable: \`SIDETONE_PAGING_WEBHOOK_URL\`.
 - **Never** hardcode, commit, log, or paste the secret webhook URL into source code, tests, docs, or chat.
-- Document \`HARK_PAGING_WEBHOOK_URL=\` (empty) in \`.env.example\`.
+- Document \`SIDETONE_PAGING_WEBHOOK_URL=\` (empty) in \`.env.example\`.
+- **Already set up with \`HARK_PAGING_WEBHOOK_URL\`?** It keeps working, so leave it as it is. The name lives only in your app; if you rename it, change the deployed variable and the code together. The URL stays the same.
 
 ---
 
@@ -99,7 +100,7 @@ Or in the web dashboard: **Team → Sources → Create a source**, pick the on-c
 
 Every \`POST\` to a group-connected source URL pages whoever is on call. Rules to follow:
 
-- **Gate on production:** skip sending (no-op) when \`HARK_PAGING_WEBHOOK_URL\` is unset or outside production.
+- **Gate on production:** skip sending (no-op) when \`SIDETONE_PAGING_WEBHOOK_URL\` is unset or outside production.
 - **Short timeout + never throw:** wrap in \`try/catch\` with an \`AbortSignal.timeout(5000)\` so an alerting outage never crashes a request handler or hides the original error.
 - **Always pass a deterministic \`dedupKey\`** (up to 200 chars, e.g. \`db-pool-exhausted\`, \`checkout-5xx\`, \`worker-heartbeat\`). Repeated requests with the same \`dedupKey\` **merge into the existing open page** instead of waking the team twice.
 - **Always send recovery (\`"action": "resolve"\`)** with the exact same \`dedupKey\` once the check passes again so the page resolves itself.
@@ -108,7 +109,7 @@ Every \`POST\` to a group-connected source URL pages whoever is on call. Rules t
 ### TypeScript / Node.js helper (\`lib/paging.ts\`)
 
 \`\`\`ts
-const WEBHOOK_URL = process.env.HARK_PAGING_WEBHOOK_URL?.trim();
+const WEBHOOK_URL = process.env.SIDETONE_PAGING_WEBHOOK_URL?.trim();
 const IS_PROD = process.env.NODE_ENV === "production";
 
 export type PageUrgency = "high" | "low";
@@ -165,7 +166,7 @@ import json
 import os
 import urllib.request
 
-WEBHOOK_URL = os.environ.get("HARK_PAGING_WEBHOOK_URL", "").strip()
+WEBHOOK_URL = os.environ.get("SIDETONE_PAGING_WEBHOOK_URL", "").strip()
 IS_PROD = os.environ.get("ENV", os.environ.get("NODE_ENV", "")) == "production"
 
 
@@ -203,7 +204,7 @@ def resolve_incident(dedup_key: str, body: str) -> None:
 
 ### Using a monitoring tool instead? (Zero code required)
 
-Paste the exact same \`HARK_PAGING_WEBHOOK_URL\` straight into:
+Paste the exact same \`SIDETONE_PAGING_WEBHOOK_URL\` straight into:
 
 - **Grafana Alerting** (Webhook contact point)
 - **Prometheus Alertmanager** (\`webhook_configs\`)
@@ -237,11 +238,11 @@ Tip: for request-level 5xx errors, add a small in-memory counter/window (e.g. pa
 2. **Test the webhook source quietly:** send a \`"low"\` urgency test and immediately resolve it:
 
 \`\`\`bash
-curl -fsS -X POST "$HARK_PAGING_WEBHOOK_URL" \\
+curl -fsS -X POST "$SIDETONE_PAGING_WEBHOOK_URL" \\
   -H "content-type: application/json" \\
   -d '{"title":"Setup check","body":"Testing paging source","dedupKey":"setup-smoke-test","urgency":"low"}'
 
-curl -fsS -X POST "$HARK_PAGING_WEBHOOK_URL" \\
+curl -fsS -X POST "$SIDETONE_PAGING_WEBHOOK_URL" \\
   -H "content-type: application/json" \\
   -d '{"action":"resolve","dedupKey":"setup-smoke-test","body":"Setup check cleared"}'
 \`\`\`

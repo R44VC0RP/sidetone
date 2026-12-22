@@ -285,7 +285,7 @@ function LaPreviewCard({ name }: { name: string }) {
         <LaCard name={name}>
           <div className="flex flex-col gap-1.5 px-4 py-3.5 font-mono">
             <span className="flex items-center gap-2">
-              <span className="text-xs font-semibold">hark-deploy</span>
+              <span className="text-xs font-semibold">sidetone-deploy</span>
               <span className="flex-1" />
               <span
                 className="size-[7px] rounded-full"

@@ -81,13 +81,13 @@ export const SOURCE_TOOLS: SourceTool[] = [
         Add a receiver to <InlineCode>alertmanager.yml</InlineCode>:
         <CodeBlock
           className="mt-2"
-          code={`receivers:\n  - name: hark\n    webhook_configs:\n      - url: ${url}`}
+          code={`receivers:\n  - name: sidetone\n    webhook_configs:\n      - url: ${url}`}
           label="alertmanager.yml"
         />
       </>,
       <>
-        Send alerts to it: set <InlineCode>receiver: hark</InlineCode> on your route, or on a child
-        route for the alerts that should page.
+        Send alerts to it: set <InlineCode>receiver: sidetone</InlineCode> on your route, or on a
+        child route for the alerts that should page.
       </>,
       <>Reload Alertmanager so it reads the new configuration.</>,
     ],
@@ -100,7 +100,7 @@ export const SOURCE_TOOLS: SourceTool[] = [
     steps: ({ url, datadogPayload }) => [
       <>
         In Datadog, open the <b>Webhooks</b> integration tile and add a webhook named{" "}
-        <InlineCode>hark</InlineCode> with this address as its URL.
+        <InlineCode>sidetone</InlineCode> with this address as its URL.
         <Address url={url} />
       </>,
       <>
@@ -118,7 +118,8 @@ export const SOURCE_TOOLS: SourceTool[] = [
         )}
       </>,
       <>
-        Add <InlineCode>@webhook-hark</InlineCode> to the message of each monitor that should page.
+        Add <InlineCode>@webhook-sidetone</InlineCode> to the message of each monitor that should
+        page.
       </>,
     ],
     note: "A monitor that recovers resolves its page. Warnings and no-data states arrive as low urgency.",

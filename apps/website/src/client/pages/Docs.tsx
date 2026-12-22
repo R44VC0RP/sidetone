@@ -1,12 +1,16 @@
 import { useEffect } from "react";
 import { useLocation } from "react-router";
 import { DOC_CONTENT, DOCS_TITLE } from "../../shared/docs/content";
+import type { DocAnchorId } from "../../shared/docs/nav";
 import { DocsSidebar } from "../components/DocsSidebar";
 import { SiteFooter, SiteHeader } from "../components/SiteChrome";
 import { DocSectionView } from "./docs/blocks";
 
 /** Docs are wider than the page column: a sidebar plus the 48rem reading measure. */
 const DOCS_FRAME = "mx-auto w-full max-w-[66rem] px-6";
+
+/** Renamed anchors, so links to the old ones still land on their section. */
+const RENAMED_ANCHORS: Record<string, DocAnchorId> = { "what-hark-is": "what-sidetone-is" };
 
 export function Docs() {
   const { hash } = useLocation();
@@ -20,7 +24,7 @@ export function Docs() {
       return;
     }
     if (!id) return;
-    document.getElementById(id)?.scrollIntoView({ behavior: "auto" });
+    document.getElementById(RENAMED_ANCHORS[id] ?? id)?.scrollIntoView({ behavior: "auto" });
   }, [hash]);
 
   return (
