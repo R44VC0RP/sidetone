@@ -1,16 +1,16 @@
 # Contributing a Live Activity template
 
 This guide is written so it can be handed directly to a coding agent. A template contribution adds
-a genuinely new Hark Live Activity layout that users select through the public `style` field. It is
+a genuinely new Sidetone Live Activity layout that users select through the public `style` field. It is
 not a color preset or an alias for one of the existing layouts. Classify it before editing:
 
-- A **task-progress style** is used by `harkctl activity start/update` and inherits from `standard`.
-- An **interactive approval style** is used by `harkctl notify ask --live-activity` and inherits its
+- A **task-progress style** is used by `sidetone activity start/update` and inherits from `standard`.
+- An **interactive approval style** is used by `sidetone notify ask --live-activity` and inherits its
   non-banner surfaces and interaction routing from `approval`.
 
 You can implement and semantically test a template without Xcode, an Apple account, an iOS
 simulator, or a physical device. Browser and unit tests cannot reproduce SwiftUI pixel layout, so a
-Hark maintainer performs the final on-device visual check before release.
+Sidetone maintainer performs the final on-device visual check before release.
 
 ## Before editing
 
@@ -27,7 +27,7 @@ Read these files:
 - `apps/expo/app/la-lab.tsx` — optional simulator/device test screen.
 
 Choose a short, permanent, lower-case style ID such as `orbit` or `scoreboard`. A merged ID becomes
-part of Hark's public API and must not be renamed later. State whether it is task-progress or
+part of Sidetone's public API and must not be renamed later. State whether it is task-progress or
 interactive approval in the PR description.
 
 ## Critical widget constraint
@@ -149,14 +149,14 @@ Design requirements:
 - Preserve contrast with caller-provided accent colors.
 - Keep compact and minimal presentations glanceable; do not shrink full banner content into them.
 
-## 3. Update `harkctl`
+## 3. Update the `sidetone` CLI
 
 For a task-progress style, add the ID to `ACTIVITY_STYLES` in `packages/harkctl/src/cli.mjs` and
 update both `activity start` and `activity update` help. For an interactive style, add it to
 `INTERACTIVE_ACTIVITY_STYLES` and update `notify ask --live-activity` help instead.
 
 Add or update a CLI test so `--style orbit` is accepted and an unknown value remains a usage error.
-Do not publish a new npm version from a contributor PR; maintainers release `harkctl` after merge.
+Do not publish a new npm version from a contributor PR; maintainers release `sidetone` after merge.
 
 ## 4. Add local no-simulator tests
 
@@ -240,7 +240,7 @@ Do not update generated iOS files, provisioning profiles, credentials, or deploy
 
 Include this checklist in the PR description:
 
-- [ ] The style ID is short, permanent, and added to contracts and `harkctl`.
+- [ ] The style ID is short, permanent, and added to contracts and the `sidetone` CLI.
 - [ ] The contribution contains a genuinely new layout rather than a renamed existing style.
 - [ ] All eight presentation slots resolve to valid nodes.
 - [ ] Missing detail and absent/zero/partial/complete progress are handled.
@@ -255,7 +255,7 @@ Include this checklist in the PR description:
 
 ## Review expectations
 
-Hark maintainers may adjust spacing, typography, naming, or slot reuse before accepting a template.
+Sidetone maintainers may adjust spacing, typography, naming, or slot reuse before accepting a template.
 Acceptance also depends on clarity at a glance, accessibility, privacy, bundle complexity, and
 whether the design adds a meaningfully different presentation. Passing unit tests does not
 guarantee that Apple will render every size exactly like a browser or mocked node tree.

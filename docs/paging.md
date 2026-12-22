@@ -1,7 +1,7 @@
 # On-call paging: how pages ring
 
 A page should keep ringing until a person acknowledges it, like PagerDuty. This note covers how
-Hark does that, the flags involved, and why it doesn't use AlarmKit.
+Sidetone does that, the flags involved, and why it doesn't use AlarmKit.
 
 ## What happens when a page is raised
 
@@ -66,7 +66,7 @@ their repeats.
 ## Urgency
 
 Pages carry `urgency` (webhooks, agent notifications, the on-call API, MCP `pages_create`,
-`harkctl page --urgency` / `notify --oncall --urgency`). `high` (default) is everything above.
+`sidetone page --urgency` / `notify --oncall --urgency`). `high` (default) is everything above.
 `low` sends one ordinary alert (default sound, `active`, never critical) to whoever is on call,
 with no repeats and no scheduled escalation. A person escalating a low page upgrades it to
 `high`, so it rings and escalates from then on.
@@ -114,7 +114,7 @@ It sits behind a build flag:
 
 AlarmKit (iOS 26+) alarms do break through silent mode and Focus without a special entitlement.
 They only need `NSAlarmKitUsageDescription` and the user's permission. But AlarmKit can't be
-triggered reliably from a push, so Hark doesn't use it:
+triggered reliably from a push, so Sidetone doesn't use it:
 
 - There is no push type or push-to-start token for alarms. `AlarmManager.schedule` can only be
   called from the app's own process.
