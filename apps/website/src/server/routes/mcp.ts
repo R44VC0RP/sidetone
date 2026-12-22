@@ -796,7 +796,7 @@ async function streamAskEvents(
 
 /** One stateless MCP server per request, bound to the caller's grant. */
 const SERVER_INFO = {
-  name: "hark",
+  name: "sidetone",
   title: "Sidetone",
   version: "1.0.0",
   websiteUrl: "https://sidetone.page",
